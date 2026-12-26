@@ -348,12 +348,13 @@ function usoTxt(p, rende){
   const porAt = num(p.tamanho) ? `${qtdFmt(num(p.tamanho) / rende)} ${p.medida || ''}`.trim() : `${qtdFmt(1 / rende)} ${p.unidade}`;
   return `cada atendimento usa ${porAt} e custa ${brl(num(p.custo) / rende)}`;
 }
-const baixasDe = s => (s.materiais || []).filter(m => num(m.rende) > 0 && prodById(m.produtoId)).map(m => ({produtoId:m.produtoId, qtd: 1 / num(m.rende)}));
+const baixasDe = s => Object.values((s.materiais || []).filter(m => num(m.rende) > 0 && prodById(m.produtoId)).reduce((o, m) => { (o[m.produtoId] = o[m.produtoId] || {produtoId:m.produtoId, qtd:0}).qtd += 1 / num(m.rende); return o; }, {}));
 function taxaDe(pag, valor){
   const c = S.config, pct = pag === 'debito' ? num(c.taxaDebito) : pag === 'credito' ? num(c.taxaCredito) : 0;
   return Math.round(valor * pct) / 100;
 }
-const custoAt = a => a.status === 'concluido' ? num(a.custo) : custoServico(S.servicos.find(s => s.id === a.servicoId));
+const servsDe = a => (a.servicoIds && a.servicoIds.length ? a.servicoIds : [a.servicoId]).map(id => S.servicos.find(s => s.id === id)).filter(Boolean);
+const custoAt = a => a.status === 'concluido' ? num(a.custo) : sum(servsDe(a), s => custoServico(s));
 const sobraAt = a => num(a.valor) - custoAt(a) - num(a.taxa);
 function baixarEstoque(lista, sinal){
   for (const m of lista || []) { const p = prodById(m.produtoId); if (p) upsert('produtos', {...p, qtd: Math.round((num(p.qtd) - sinal * num(m.qtd)) * 1000) / 1000}); }
@@ -419,7 +420,7 @@ atendimentos(){
   const cards = lista.map(a => {
     const st = a.status === 'concluido' ? `<span class="chip ok">Pago · ${esc(PAGS[a.pagamento] || '')}</span>` : a.status === 'cancelado' ? '<span class="chip bad">Cancelado</span>' : '<span class="chip">Agendado</span>';
     const on = a.origem === 'site' ? ' <span class="chip on">Site</span>' : '';
-    const semServ = !S.servicos.some(s => s.id === a.servicoId) && a.status === 'agendado' ? `<div class="banner warn" style="margin:6px 0">Serviço “${esc(a.servico)}” não está cadastrado. Toque em Editar para escolher o serviço e o valor.</div>` : '';
+    const semServ = !servsDe(a).length && a.status === 'agendado' ? `<div class="banner warn" style="margin:6px 0">Serviço “${esc(a.servico)}” não está cadastrado. Toque em Editar para escolher o serviço e o valor.</div>` : '';
     const lembrete = waLink(a.telefone, `Oi ${a.cliente}! Passando para lembrar do seu horário de ${a.servico} ${fmtData(a.data)} às ${a.hora}. Te espero!`);
     const acts = a.status === 'agendado'
       ? `<button class="btn sm" data-act="concluir" data-id="${esc(a.id)}">Concluir e receber</button><button class="btn2 sm" data-act="editar" data-id="${esc(a.id)}">Editar</button><button class="btn2 sm" data-act="cancelar" data-id="${esc(a.id)}">Cancelar</button>${lembrete ? `<a class="btn2 sm" href="${esc(lembrete)}" target="_blank" rel="noopener">Lembrar no WhatsApp</a>` : ''}`
@@ -543,7 +544,7 @@ function formAtendimento(a){
   if (!S.servicos.length) { toast('Cadastre um serviço primeiro.'); tab = 'servicos'; render(); return; }
   const novo = !a; a = a || {data:dia, hora:'', servicoId:'', cliente:'', telefone:'', valor:'', obs:''};
   const sIni = S.servicos.find(s => s.id === a.servicoId);
-  const descIni = sIni && a.valor !== '' && num(sIni.preco) - num(a.valor) > 0 ? num(sIni.preco) - num(a.valor) : '';
+  const descIni = num(a.desconto) || (sIni && !a.servicoIds && a.valor !== '' && num(sIni.preco) - num(a.valor) > 0 ? num(sIni.preco) - num(a.valor) : '');
   const ordem = S.servicos.slice().sort((x, y) => x.nome.localeCompare(y.nome));
   const optsDe = (lista, sel) => (sel ? '' : '<option value="">Escolha o serviço</option>') + lista.map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.nome)} — ${brl(s.preco)}</option>`).join('');
   const linha = (sel, i) => `<div class="svpick" data-i="${i}" style="margin-bottom:10px"><input name="busca" placeholder="Escreva para procurar. Ex.: fox" autocomplete="off" style="margin-top:0"><select name="sv" style="margin-top:6px">${optsDe(ordem, sel)}</select>${i ? `<button type="button" class="btn2 sm" data-tirar="${i}" style="margin-top:6px">✕ Tirar este serviço</button>` : ''}</div>`;
@@ -551,8 +552,8 @@ function formAtendimento(a){
     <label>Cliente<input name="cliente" value="${esc(a.cliente)}" required></label>
     <label>WhatsApp da cliente<input name="telefone" inputmode="tel" value="${esc(a.telefone)}" placeholder="(00) 00000-0000"></label>
     <div style="font-size:14px;font-weight:600;margin-bottom:6px">Serviço</div>
-    <div id="svList">${linha(a.servicoId, 0)}</div>
-    ${novo ? '<button type="button" class="btn2 sm" id="addSv" style="margin:0 0 14px">+ Adicionar outro serviço</button>' : ''}
+    <div id="svList">${(a.servicoIds && a.servicoIds.length ? a.servicoIds : [a.servicoId]).map((id, i) => linha(id, i)).join('')}</div>
+    <button type="button" class="btn2 sm" id="addSv" style="margin:0 0 14px">+ Adicionar outro serviço</button>
     <div class="grid2"><label>Dia<input type="date" name="data" value="${esc(a.data)}" required></label><label>Hora<input type="time" name="hora" value="${esc(a.hora)}" required></label></div>
     <label>Teve desconto? (R$)<input name="desconto" inputmode="decimal" value="${esc(descIni)}" placeholder="Sem desconto: deixe em branco"></label>
     <div class="preview" id="prev"></div>
@@ -562,17 +563,10 @@ function formAtendimento(a){
       if (!fd.cliente.trim() || !fd.data || !fd.hora) { toast('Preencha cliente, dia e hora.'); return false; }
       dia = fd.data;
       const cheio = sum(svs, s => num(s.preco)), desc = Math.min(num(fd.desconto), cheio);
-      let h = toMin(fd.hora);
-      svs.forEach((s, i) => {
-        const d = cheio ? Math.round(desc * num(s.preco) / cheio * 100) / 100 : 0;
-        const hora = `${pad(Math.floor(h / 60) % 24)}:${pad(h % 60)}`;
-        upsert('atendimentos', {...a, id: i === 0 && a.id ? a.id : uid(), cliente:fd.cliente.trim(), telefone:fd.telefone.trim(), servicoId:s.id, servico:s.nome, duracao:num(s.duracao) || 60,
-          valor: Math.max(0, num(s.preco) - d), desconto: d, data:fd.data, hora, status:a.status || 'agendado', pagamento:a.pagamento || '', taxa:a.taxa || 0,
-          origem:a.origem || 'manual', obs:fd.obs.trim(), criado:a.criado || Date.now()});
-        h += num(s.duracao) || 60;
-      });
-      persist(); render();
-      toast(novo ? (svs.length > 1 ? `${svs.length} serviços marcados, um depois do outro!` : 'Atendimento marcado!') : 'Alterado!');
+      save('atendimentos', {...a, id:a.id || uid(), cliente:fd.cliente.trim(), telefone:fd.telefone.trim(), servicoId:svs[0].id, servicoIds:svs.map(s => s.id), servico:svs.map(s => s.nome).join(' + '),
+        duracao:sum(svs, s => num(s.duracao) || 60), valor:Math.max(0, cheio - desc), desconto:desc, data:fd.data, hora:fd.hora, status:a.status || 'agendado', pagamento:a.pagamento || '', taxa:a.taxa || 0,
+        origem:a.origem || 'manual', obs:fd.obs.trim(), criado:a.criado || Date.now()});
+      toast(novo ? (svs.length > 1 ? `Atendimento marcado com ${svs.length} procedimentos!` : 'Atendimento marcado!') : 'Alterado!');
     });
   function escolhidos(){ return [...$('#svList').querySelectorAll('select[name=sv]')].map(x => S.servicos.find(s => s.id === x.value)).filter(Boolean); }
   const upd = () => {
@@ -615,15 +609,7 @@ function formServico(s){
     const c = ms.length ? custoServico(s) : num(f.custoManual ? f.custoManual.value : 0), h = (p - c) / ((num(f.duracao.value) || 60) / 60);
     $('#prev').innerHTML = `Material <b>${brl(c)}</b> · Sobra <b style="color:var(--ok)">${brl(p - c)}</b> por atendimento · <b>${brl(h)}</b> por hora`;
   };
-  $('#mBody').oninput = e => {
-    if (e.target.name === 'busca') {
-      const sel = $('#mForm').servicoId, q = norm(e.target.value), atual = sel.value;
-      const lista = q ? ordem.filter(s => q.split(' ').every(w => norm(s.nome).includes(w))) : ordem;
-      sel.innerHTML = lista.length ? optsDe(lista, lista.some(s => s.id === atual) ? atual : lista[0].id) : '<option value="">Nenhum serviço com esse nome</option>';
-    }
-    upd();
-  };
-  upd();
+  $('#mBody').oninput = upd; upd();
 }
 
 const MEDIDAS = ['ml', 'g', 'unidades', 'pares', 'metros'];
@@ -782,9 +768,9 @@ const ACTIONS = {
   editar(id){ formAtendimento(findAt(id)); },
   importar(){ importarSite(false); },
   concluir(id){
-    const a = findAt(id), s = S.servicos.find(x => x.id === a.servicoId);
-    if (!s) { toast('Escolha o serviço deste atendimento antes de concluir.'); formAtendimento(a); return; }
-    const custo = custoServico(s);
+    const a = findAt(id), ss = servsDe(a);
+    if (!ss.length) { toast('Escolha o serviço deste atendimento antes de concluir.'); formAtendimento(a); return; }
+    const custo = Math.round(sum(ss, x => custoServico(x)) * 100) / 100, s = {materiais: ss.flatMap(x => x.materiais || [])};
     openModal('Concluir e receber', `<p style="margin:0 0 12px"><b>${esc(a.cliente)}</b> · ${esc(a.servico)}</p>
       <label>Valor recebido (R$)<input name="valor" inputmode="decimal" value="${esc(a.valor)}"></label>
       <div style="font-size:14px;font-weight:600;margin-bottom:8px">Como pagou?</div>
