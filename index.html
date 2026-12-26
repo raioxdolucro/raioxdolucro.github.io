@@ -322,6 +322,11 @@ const CATS = ['Produtos e materiais','Aluguel','Contas (luz, água, internet)','
 const DEFAULT_CONFIG = {nome:'Meu Espaço', profissional:'', taxaDebito:1.99, taxaCredito:4.99, linkPlanilha:'', ultimaImport:0};
 const KEY = 'belaFinanceiro_v1';
 const COLS = ['servicos','produtos','atendimentos','gastos'];
+document.addEventListener('input', e => {
+  if (!e.target.dataset || !e.target.dataset.filtro) return;
+  const q = norm(e.target.value).split(' ').filter(Boolean);
+  document.querySelectorAll('#view [data-busca]').forEach(el => { el.style.display = q.every(w => el.dataset.busca.includes(w)) ? '' : 'none'; });
+});
 
 const S = {config:{...DEFAULT_CONFIG}, servicos:[], produtos:[], atendimentos:[], gastos:[], demo:false};
 let tab = 'atendimentos', dia = hoje(), mes = hoje().slice(0, 7);
@@ -495,7 +500,7 @@ estoque(){
     const q = num(p.qtd), mn = num(p.minimo), pct = Math.min(100, Math.max(3, mn ? q / (mn * 3) * 100 : 100));
     const cls = q <= mn ? 'low' : q <= mn * 2 ? 'mid' : '';
     const u = usados(p.id);
-    return `<div class="prod"><div><b>${esc(p.nome)}</b><div class="mute">tem ${qtdFmt(q)} ${esc(p.unidade)} · ${esc(embTxt(p))} por ${brl(p.custo)}</div>${u.length ? (u.length <= 2 ? `<div class="mute" style="font-size:13px">Usado em: ${esc(u.join(' e '))}</div>` : `<details class="mute" style="font-size:13px"><summary style="cursor:pointer">Usado em ${u.length} serviços</summary>${esc(u.join(', '))}</details>`) : '<div class="mute" style="font-size:13px;color:var(--gold)">Ainda não ligado a nenhum serviço — toque em ✎</div>'}</div>
+    return `<div class="prod" data-busca="${esc(norm(p.nome))}"><div><b>${esc(p.nome)}</b><div class="mute">tem ${qtdFmt(q)} ${esc(p.unidade)} · ${esc(embTxt(p))} por ${brl(p.custo)}</div>${u.length ? (u.length <= 2 ? `<div class="mute" style="font-size:13px">Usado em: ${esc(u.join(' e '))}</div>` : `<details class="mute" style="font-size:13px"><summary style="cursor:pointer">Usado em ${u.length} serviços</summary>${esc(u.join(', '))}</details>`) : '<div class="mute" style="font-size:13px;color:var(--gold)">Ainda não ligado a nenhum serviço — toque em ✎</div>'}</div>
       <div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn2 sm" data-act="comprar" data-id="${esc(p.id)}">+ Compra</button><button class="x" data-act="editProd" data-id="${esc(p.id)}" aria-label="Editar">✎</button></div>
       <div class="lvl ${cls}"><span style="width:${pct.toFixed(0)}%"></span></div></div>`;
   };
@@ -503,21 +508,23 @@ estoque(){
   <p class="mute sub">Cada atendimento concluído desconta sozinho o material do serviço. Valor parado em produtos: <b>${brl(valorTotal)}</b>.</p>
   ${low.length ? `<section class="card" style="border-color:var(--bad);margin-bottom:12px"><div class="row sp"><h3 style="font-size:19px;color:var(--bad)">Precisa comprar (${low.length})</h3><button class="btn2 sm" data-act="copiarLista">Copiar lista</button></div>
     <div class="list">${low.map(p => `<div class="it"><div class="grow"><b>${esc(p.nome)}</b><div class="mute">tem ${qtdFmt(p.qtd)} ${esc(p.unidade)} · mínimo ${qtdFmt(p.minimo)}</div></div><button class="btn sm" data-act="comprar" data-id="${esc(p.id)}">Comprei</button></div>`).join('')}</div></section>` : ''}
-  <div class="card">${S.produtos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(item).join('') || '<div class="empty">Cadastre os produtos que você usa nos atendimentos.</div>'}</div>`;
+  <input class="busca" data-filtro="1" placeholder="Procurar produto. Ex.: cola" autocomplete="off" style="width:100%;font-size:16px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--ink);min-height:48px;margin:0 0 12px">
+<div class="card">${S.produtos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(item).join('') || '<div class="empty">Cadastre os produtos que você usa nos atendimentos.</div>'}</div>`;
 },
 
 servicos(){
   const rows = S.servicos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(s => {
     const c = custoServico(s), sobra = num(s.preco) - c, h = sobra / ((num(s.duracao) || 60) / 60);
     const mats = (s.materiais || []).filter(m => num(m.rende) > 0 && prodById(m.produtoId)).map(m => { const p = prodById(m.produtoId); return {n:p.nome, v:num(p.custo) / num(m.rende)}; }).sort((x, y) => y.v - x.v).map(x => `${x.n} (${brl(x.v)})`);
-    return `<div class="it"><div class="grow"><b>${esc(s.nome)}</b> <span class="mute">· ${esc(fmtDur(s.duracao))}</span>
+    return `<div class="it" data-busca="${esc(norm(s.nome))}"><div class="grow"><b>${esc(s.nome)}</b> <span class="mute">· ${esc(fmtDur(s.duracao))}</span>
       <div class="mute">material ${brl(c)} · sobra <b style="color:var(--ok)">${brl(sobra)}</b> · ${brl(h)}/hora</div>
       ${mats.length ? `<details class="mute" style="font-size:13px"><summary style="cursor:pointer">Ver os ${mats.length} materiais</summary>${esc(mats.join(' · '))}</details>` : ''}</div>
       <b>${brl(s.preco)}</b><button class="x" data-act="editServ" data-id="${esc(s.id)}" aria-label="Editar">✎</button><button class="x" data-act="apagarServ" data-id="${esc(s.id)}" aria-label="Apagar">✕</button></div>`;
   }).join('');
   return `<div class="row sp"><h2 style="font-size:26px">Serviços e preços</h2><button class="btn" data-act="novoServ">+ Serviço</button></div>
   <p class="mute sub">O gasto de material de cada serviço sai sozinho dos produtos do Estoque (lá você diz quanto cada produto rende). Use o mesmo nome do serviço que aparece no seu site.</p>
-  <div class="card list">${rows || '<div class="empty">Cadastre seu primeiro serviço.</div>'}</div>`;
+  <input class="busca" data-filtro="1" placeholder="Procurar serviço. Ex.: fox" autocomplete="off" style="width:100%;font-size:16px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--ink);min-height:48px;margin:0 0 12px">
+<div class="card list">${rows || '<div class="empty">Cadastre seu primeiro serviço.</div>'}</div>`;
 },
 
 ajustes(){
