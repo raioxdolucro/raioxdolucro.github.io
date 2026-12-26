@@ -23,6 +23,7 @@ button{cursor:pointer}
 :focus-visible{outline:3px solid var(--berry);outline-offset:2px}
 .scroll,pre{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.prevlucro{margin-bottom:14px;padding:14px 16px}.prevlucro summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-weight:600;list-style:none}.prevlucro summary::-webkit-details-marker{display:none}.prevlucro summary span::after{content:' ▾';color:var(--mute)}.prevlucro summary b{font:700 22px Sora,sans-serif}
 </style>
 <style>
 /* ===== visual futurista ===== */
@@ -322,6 +323,8 @@ const CATS = ['Produtos e materiais','Aluguel','Contas (luz, água, internet)','
 const DEFAULT_CONFIG = {nome:'Meu Espaço', profissional:'', taxaDebito:1.99, taxaCredito:4.99, linkPlanilha:'', ultimaImport:0};
 const KEY = 'belaFinanceiro_v1';
 const COLS = ['servicos','produtos','atendimentos','gastos'];
+let PREV_ABERTO = false;
+document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('prevlucro')) PREV_ABERTO = e.target.open; }, true);
 document.addEventListener('input', e => {
   if (!e.target.dataset || !e.target.dataset.filtro) return;
   const q = norm(e.target.value).split(' ').filter(Boolean);
@@ -450,7 +453,14 @@ atendimentos(){
       ${semServ}${a.obs ? `<div class="mute" style="margin-bottom:8px">Obs.: ${esc(a.obs)}</div>` : ''}
       <div class="acts">${acts}</div></div></article>`;
   }).join('');
-  return `<div class="week"><button class="icon" data-act="semana" data-id="-1" aria-label="Dia anterior">‹</button><div class="strip" id="strip">${strip}</div><button class="icon" data-act="semana" data-id="1" aria-label="Próximo dia">›</button></div>
+  const fut = S.atendimentos.filter(a => a.status === 'agendado' && a.data >= hoje());
+  const hj = hoje(), fimMes = ymd(new Date(+hj.slice(0, 4), +hj.slice(5, 7), 0)), pm0 = addDays(fimMes, 1), pm1 = ymd(new Date(+pm0.slice(0, 4), +pm0.slice(5, 7), 0));
+  const MESN = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const per = [['Próximos 7 dias', fut.filter(a => a.data <= addDays(hj, 6))], [`Resto de ${MESN[+hj.slice(5, 7) - 1]}`, fut.filter(a => a.data <= fimMes)], [`${MESN[+pm0.slice(5, 7) - 1][0].toUpperCase() + MESN[+pm0.slice(5, 7) - 1].slice(1)}`, fut.filter(a => a.data >= pm0 && a.data <= pm1)], ['Tudo já marcado', fut]];
+  const prev = fut.length ? `<details class="card prevlucro" ${PREV_ABERTO ? 'open' : ''}><summary><span>Lucro já agendado</span><b style="color:var(--ok)">${brl(sum(fut, a => num(a.valor) - custoAt(a)))}</b></summary>
+    <div class="list" style="margin-top:10px">${per.map(([n, l]) => `<div class="it"><div class="grow"><b>${esc(n)}</b><div class="mute" style="font-size:13px">${l.length} atendimento${l.length === 1 ? '' : 's'} · ${brl(sum(l, 'valor'))} · material ${brl(sum(l, a => custoAt(a)))}</div></div><b style="color:var(--ok)">${brl(sum(l, a => num(a.valor) - custoAt(a)))}</b></div>`).join('')}</div>
+    <p class="mute" style="font-size:13px;margin:8px 0 0">É uma estimativa com os atendimentos marcados, sem a taxa da maquininha. Muda se alguém desmarcar ou der desconto.</p></details>` : '';
+  return `${prev}<div class="week"><button class="icon" data-act="semana" data-id="-1" aria-label="Dia anterior">‹</button><div class="strip" id="strip">${strip}</div><button class="icon" data-act="semana" data-id="1" aria-label="Próximo dia">›</button></div>
   <div class="row sp dayhead"><h2>${dia === hoje() ? 'Hoje, ' : ''}${esc(fmtData(dia))}</h2>${dia !== hoje() ? `<button class="btn2 sm" data-act="dia" data-id="${hoje()}">Ir para hoje</button>` : ''}</div>
   <div class="totals"><div><span>Atendimentos</span><b>${valid.length}</b></div><div><span>Valor do dia</span><b>${brl(sum(valid, 'valor'))}</b></div><div><span>Sobra do dia</span><b>${brl(sum(valid, sobraAt))}</b></div></div>
   ${cards || `<div class="empty card">Nenhum atendimento neste dia.${S.config.linkPlanilha ? '' : '<br><span style="font-size:14px">Ligue o site de agendamento em Ajustes para os horários aparecerem aqui sozinhos.</span>'}</div>`}
