@@ -79,6 +79,11 @@ body{padding-bottom:110px}
 .wnav{background:linear-gradient(180deg,transparent,var(--bg) 30%)!important}
 .x{color:var(--mute)}
 #toast{background:#fff!important;color:#1a1220!important;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.svres{display:grid;gap:6px;margin-top:6px;max-height:260px;overflow:auto}
+.svopt{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px 14px;min-height:46px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.04);color:var(--ink);font:inherit;cursor:pointer}
+.svopt:active,.svopt:hover{background:rgba(255,79,139,.18);border-color:#ff4f8b}
+.svchip{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;border:1.5px solid #3fe7ad;background:rgba(63,231,173,.1)}
+.svchip .ok{width:28px;height:28px;border-radius:50%;background:#3fe7ad;color:#0d0911;display:grid;place-items:center;font-weight:800;flex:none}
 </style>
 </head>
 <body>
@@ -547,7 +552,9 @@ function formAtendimento(a){
   const descIni = num(a.desconto) || (sIni && !a.servicoIds && a.valor !== '' && num(sIni.preco) - num(a.valor) > 0 ? num(sIni.preco) - num(a.valor) : '');
   const ordem = S.servicos.slice().sort((x, y) => x.nome.localeCompare(y.nome));
   const optsDe = (lista, sel) => (sel ? '' : '<option value="">Escolha o serviço</option>') + lista.map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.nome)} — ${brl(s.preco)}</option>`).join('');
-  const linha = (sel, i) => `<div class="svpick" data-i="${i}" style="margin-bottom:10px"><input name="busca" placeholder="Escreva para procurar. Ex.: fox" autocomplete="off" style="margin-top:0"><select name="sv" style="margin-top:6px">${optsDe(ordem, sel)}</select>${i ? `<button type="button" class="btn2 sm" data-tirar="${i}" style="margin-top:6px">✕ Tirar este serviço</button>` : ''}</div>`;
+  const chip = sv => `<div class="svchip"><span class="ok">✓</span><div class="grow"><b>${esc(sv.nome)}</b><div class="mute" style="font-size:13px">${brl(sv.preco)} · ${esc(fmtDur(sv.duracao))}</div></div><button type="button" class="btn2 sm" data-trocar>Trocar</button></div>`;
+  const resultados = q => { q = norm(q); const l = q ? ordem.filter(s => q.split(' ').every(w => norm(s.nome).includes(w))) : ordem; return l.length ? l.slice(0, 8).map(s => `<button type="button" class="svopt" data-pick="${esc(s.id)}"><span>${esc(s.nome)}</span><span class="mute">${brl(s.preco)}</span></button>`).join('') + (l.length > 8 ? `<div class="mute" style="font-size:13px;padding:6px 2px">Mais ${l.length - 8}… escreva mais letras</div>` : '') : '<div class="mute" style="padding:8px 2px">Nenhum serviço com esse nome</div>'; };
+  const linha = (sel, i) => { const sv = S.servicos.find(s => s.id === sel); return `<div class="svpick" data-i="${i}" data-id="${sv ? esc(sv.id) : ''}" style="margin-bottom:10px">${sv ? chip(sv) : `<input name="busca" placeholder="Escreva para procurar. Ex.: fox" autocomplete="off" style="margin-top:0"><div class="svres">${resultados('')}</div>`}${i ? `<button type="button" class="btn2 sm" data-tirar="${i}" style="margin-top:6px">✕ Tirar este serviço</button>` : ''}</div>`; };
   openModal(novo ? 'Novo atendimento' : 'Editar atendimento', `
     <label>Cliente<input name="cliente" value="${esc(a.cliente)}" required></label>
     <label>WhatsApp da cliente<input name="telefone" inputmode="tel" value="${esc(a.telefone)}" placeholder="(00) 00000-0000"></label>
@@ -568,24 +575,24 @@ function formAtendimento(a){
         origem:a.origem || 'manual', obs:fd.obs.trim(), criado:a.criado || Date.now()});
       toast(novo ? (svs.length > 1 ? `Atendimento marcado com ${svs.length} procedimentos!` : 'Atendimento marcado!') : 'Alterado!');
     });
-  function escolhidos(){ return [...$('#svList').querySelectorAll('select[name=sv]')].map(x => S.servicos.find(s => s.id === x.value)).filter(Boolean); }
+  function escolhidos(){ return [...$('#svList').querySelectorAll('.svpick')].map(x => S.servicos.find(s => s.id === x.dataset.id)).filter(Boolean); }
   const upd = () => {
     const svs = escolhidos(), cheio = sum(svs, s => num(s.preco)), d = Math.min(num($('#mForm').desconto.value), cheio), valor = cheio - d, c = sum(svs, s => custoServico(s));
     $('#prev').innerHTML = !svs.length ? 'Escolha o serviço para ver o valor.' : `${d ? `Valor cheio ${brl(cheio)} − desconto ${brl(d)} = <b>${brl(valor)}</b>` : `Valor <b>${brl(valor)}</b>`} · Material <b>${brl(c)}</b> · Sobra <b style="color:var(--ok)">${brl(valor - c)}</b>`;
   };
   let n = 1;
   $('#mBody').oninput = e => {
-    if (e.target.name === 'busca') {
-      const sel = e.target.closest('.svpick').querySelector('select'), q = norm(e.target.value), atual = sel.value;
-      const lista = q ? ordem.filter(s => q.split(' ').every(w => norm(s.nome).includes(w))) : ordem;
-      sel.innerHTML = lista.length ? optsDe(lista, lista.some(s => s.id === atual) ? atual : lista[0].id) : '<option value="">Nenhum serviço com esse nome</option>';
-    }
+    if (e.target.name === 'busca') e.target.closest('.svpick').querySelector('.svres').innerHTML = resultados(e.target.value);
     upd();
   };
   $('#mBody').onchange = upd;
   $('#mBody').onclick = e => {
-    if (e.target.id === 'addSv') { $('#svList').insertAdjacentHTML('beforeend', linha('', n++)); $('#svList').lastElementChild.querySelector('input').focus(); upd(); }
-    const t = e.target.closest('[data-tirar]'); if (t) { t.closest('.svpick').remove(); upd(); }
+    if (e.target.id === 'addSv') { $('#svList').insertAdjacentHTML('beforeend', linha('', n++)); $('#svList').lastElementChild.querySelector('input').focus(); upd(); return; }
+    const t = e.target.closest('[data-tirar]'); if (t) { t.closest('.svpick').remove(); upd(); return; }
+    const pk = e.target.closest('[data-pick]');
+    if (pk) { const box = pk.closest('.svpick'), sv = S.servicos.find(s => s.id === pk.dataset.pick); box.dataset.id = sv.id; box.querySelector('input').remove(); box.querySelector('.svres').outerHTML = chip(sv); upd(); return; }
+    const tr = e.target.closest('[data-trocar]');
+    if (tr) { const box = tr.closest('.svpick'); box.dataset.id = ''; tr.closest('.svchip').outerHTML = `<input name="busca" placeholder="Escreva para procurar. Ex.: fox" autocomplete="off" style="margin-top:0"><div class="svres">${resultados('')}</div>`; box.querySelector('input').focus(); upd(); }
   };
   upd();
 }
