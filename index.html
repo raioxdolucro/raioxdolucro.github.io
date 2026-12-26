@@ -515,6 +515,7 @@ estoque(){
       <div class="lvl ${cls}"><span style="width:${pct.toFixed(0)}%"></span></div></div>`;
   };
   return `<div class="row sp"><h2 style="font-size:26px">Estoque</h2><button class="btn" data-act="novoProd">+ Produto</button></div>
+  <button class="btn2" data-act="importarEstoque" style="width:100%;justify-content:center;margin:0 0 12px">✨ Montar o estoque com o Claude</button>
   <p class="mute sub">Cada atendimento concluído desconta sozinho o material do serviço. Valor parado em produtos: <b>${brl(valorTotal)}</b>.</p>
   ${low.length ? `<section class="card" style="border-color:var(--bad);margin-bottom:12px"><div class="row sp"><h3 style="font-size:19px;color:var(--bad)">Precisa comprar (${low.length})</h3><button class="btn2 sm" data-act="copiarLista">Copiar lista</button></div>
     <div class="list">${low.map(p => `<div class="it"><div class="grow"><b>${esc(p.nome)}</b><div class="mute">tem ${qtdFmt(p.qtd)} ${esc(p.unidade)} · mínimo ${qtdFmt(p.minimo)}</div></div><button class="btn sm" data-act="comprar" data-id="${esc(p.id)}">Comprei</button></div>`).join('')}</div></section>` : ''}
@@ -830,6 +831,7 @@ const ACTIONS = {
     copiar(`Resumo de ${MESES[m - 1]}/${y} — ${S.config.nome}\nAtendimentos: ${r.feitos.length}\nEntrou: ${brl(r.fat)}\nGastos: ${brl(r.gas)}\nTaxas de cartão: ${brl(r.tax)}\nLUCRO: ${brl(r.lucro)}\nMaterial usado: ${brl(r.mat)}\nAinda agendado: ${brl(r.aReceber)}`);
   },
   novoProd(){ formProduto(); },
+  importarEstoque(){ formImportarEstoque(); },
   editProd(id){ formProduto(prodById(id)); },
   apagarProd(id){ closeModal(); const p = prodById(id); confirmar('Apagar produto?', `${p.nome} sai do estoque e dos serviços que usam ele.`, () => { S.servicos = S.servicos.map(s => ({...s, materiais:(s.materiais || []).filter(m => m.produtoId !== id)})); removeItem('produtos', id); }, 'Apagar'); },
   comprar(id){ formCompra(id); },
@@ -1191,9 +1193,94 @@ function seedDemo(){
   S.demo = true; persist();
 }
 
+/* ---------- importar serviços do Kit (link) e estoque do Claude ---------- */
+const MEDIDAS_OK = ['ml', 'g', 'unidades', 'pares', 'metros'];
+function lerHashImport(){
+  const m = location.hash.match(/importar=([^&]+)/); if (!m) return null;
+  try { const b = m[1].replace(/-/g, '+').replace(/_/g, '/'); const txt = decodeURIComponent(escape(atob(b + '==='.slice((b.length + 3) % 4)))); return JSON.parse(txt); } catch(e) { return null; }
+}
+function aplicarServicos(d){
+  let novos = 0, atual = 0;
+  for (const x of d.servicos || []) {
+    const nome = String(x.nome || '').trim(); if (!nome) continue;
+    const ex = S.servicos.find(s => norm(s.nome) === norm(nome));
+    if (ex) { upsert('servicos', {...ex, preco:num(x.preco), duracao:num(x.duracao) || ex.duracao}); atual++; }
+    else { upsert('servicos', {id:uid(), nome, preco:num(x.preco), duracao:num(x.duracao) || 60, custoManual:0, materiais:[]}); novos++; }
+  }
+  if (d.nome && (!S.config.nome || S.config.nome === DEFAULT_CONFIG.nome)) S.config.nome = String(d.nome).slice(0, 60);
+  if (d.profissional && !S.config.profissional) S.config.profissional = String(d.profissional).slice(0, 60);
+  S.config.setupFeito = true; S.demo = false; return {novos, atual};
+}
+function importarDoLink(){
+  const d = lerHashImport(); history.replaceState(null, '', location.pathname + location.search);
+  if (!d || !Array.isArray(d.servicos) || !d.servicos.length) { toast('Esse link não trouxe serviços.'); return; }
+  const fazer = () => { if (S.demo) { for (const k of COLS) S[k] = []; S.demo = false; } const r = aplicarServicos(d); modo = 'app'; tab = 'servicos'; persist(); render();
+    toast(`${r.novos} serviço${r.novos === 1 ? '' : 's'} do site${r.atual ? `, ${r.atual} atualizado${r.atual === 1 ? '' : 's'}` : ''}. Agora monte o estoque.`); };
+  if (!S.servicos.length || S.demo) { fazer(); return; }
+  modo = 'app'; render();
+  openModal('Trazer os serviços do site?', `<p style="margin-top:0">Chegaram <b>${d.servicos.length} serviços</b> do seu site. Os que você já tem com o mesmo nome ficam com o preço do site. Os outros são adicionados. Nada é apagado.</p>`, () => { fazer(); }, 'Trazer serviços');
+}
+function comandoEstoque(){
+  const lista = S.servicos.slice().sort((a, b) => a.nome.localeCompare(b.nome)).map(s => `- ${s.nome}`).join('\n') || '- (cadastre seus serviços no Raio-X antes)';
+  return `Você vai montar o estoque do meu Raio-X do Lucro, um app que calcula quanto de material vai em cada atendimento do meu studio de beleza.
+
+MEUS SERVIÇOS (use estes nomes exatamente como estão escritos):
+${lista}
+
+COMO FAZER
+1. Me peça a lista dos produtos que eu uso, se eu ainda não mandei. Para cada produto preciso dizer: nome, quanto paguei, o tamanho da embalagem (ml, g, unidades, pares ou metros), quanto eu uso por atendimento e em quais serviços. Se eu mandar links de loja e você não conseguir abrir, me peça um print ou que eu escreva os dados.
+2. Calcule quantos atendimentos 1 embalagem rende: tamanho ÷ quanto uso por atendimento. Use estas medidas quando eu falar assim: 1 ml ≈ 20 gotas; 1 pump de espuma ≈ 0,4 ml; 1 g de gel ou pomada ≈ 15 passadas; caixa de fios de cílios ≈ 16 fileiras. Se eu uso 1 fileira de cada numeração e o kit tem uma caixa de cada numeração, o kit inteiro rende umas 16 clientes. Na manutenção de cílios, conte metade dos fios da aplicação. Se faltar informação, faça uma estimativa razoável e me avise.
+3. Me mostre uma tabela simples (produto, preço, rende quantos atendimentos, em quais serviços) e pergunte se está certo.
+4. Quando eu confirmar, responda SOMENTE com um bloco de código neste formato, sem nenhum texto fora dele:
+
+{"app":"raio-x-estoque","produtos":[{"nome":"Cola ICON 3 ml","unidade":"frasco","tamanho":3,"medida":"ml","custo":104.41,"qtd":1,"usos":[{"servico":"Fox Eyes (Aplicação)","rende":30},{"servico":"Fox Eyes (Manutenção)","rende":30}]}]}
+
+Regras do formato: "medida" é uma destas: ml, g, unidades, pares, metros. "custo" é o preço de 1 embalagem, só o número com ponto. "qtd" é quantas embalagens eu tenho agora (use 1 se eu não disser). "rende" é quantos atendimentos daquele serviço 1 embalagem faz. Em "servico", use só nomes da lista MEUS SERVIÇOS.
+
+Vou colar a sua resposta final no meu Raio-X.
+
+MEUS PRODUTOS:
+[escreva aqui ou cole os links]`;
+}
+function aplicarEstoque(d){
+  const achar = n => { const k = norm(n); return S.servicos.find(s => norm(s.nome) === k) || S.servicos.find(s => norm(s.nome).includes(k) || k.includes(norm(s.nome))); };
+  let np = 0, ligs = 0; const faltou = new Set();
+  for (const x of d.produtos || []) {
+    const nome = String(x.nome || '').trim(); if (!nome) continue;
+    const ex = S.produtos.find(p => norm(p.nome) === norm(nome));
+    const medida = MEDIDAS_OK.includes(String(x.medida || '').toLowerCase()) ? String(x.medida).toLowerCase() : 'unidades';
+    const p = {...(ex || {minimo:0.2}), id: ex ? ex.id : uid(), nome, unidade:String(x.unidade || 'unidade').slice(0, 20), tamanho:num(x.tamanho), medida, custo:num(x.custo), qtd: x.qtd == null ? (ex ? ex.qtd : 1) : num(x.qtd)};
+    upsert('produtos', p); np++;
+    for (const u of x.usos || []) {
+      const s = achar(u.servico || ''); const r = num(u.rende);
+      if (!s || !(r > 0)) { if (u.servico) faltou.add(u.servico); continue; }
+      s.materiais = [...(s.materiais || []).filter(m => m.produtoId !== p.id), {produtoId:p.id, rende:r}]; ligs++;
+    }
+  }
+  return {np, ligs, faltou:[...faltou]};
+}
+function formImportarEstoque(){
+  openModal('Montar o estoque com o Claude', `
+    <ol style="padding-left:20px;margin:0 0 12px;line-height:1.6">
+      <li>Toque em <b>Copiar comando</b>. Ele já vai com a lista dos seus serviços.</li>
+      <li>Abra o Claude (claude.ai), cole e, no final, escreva os seus produtos ou cole os links.</li>
+      <li>Confira a tabela que ele mostrar. No fim, ele responde com um bloco de código: copie esse bloco inteiro e cole aqui embaixo.</li></ol>
+    <button type="button" class="btn2" id="cpCmd" style="width:100%;justify-content:center;margin-bottom:12px">Copiar comando</button>
+    <label>Resposta do Claude<textarea name="json" rows="6" placeholder='Cole aqui o bloco que começa com {"app":"raio-x-estoque"'></textarea></label>`, fd => {
+      const t = String(fd.json || ''), i = t.indexOf('{'), j = t.lastIndexOf('}');
+      let d; try { d = JSON.parse(t.slice(i, j + 1)); } catch(e) { toast('Não reconheci o texto. Copie o bloco de código inteiro da resposta do Claude.'); return false; }
+      if (!Array.isArray(d.produtos) || !d.produtos.length) { toast('Esse texto não tem produtos.'); return false; }
+      const r = aplicarEstoque(d); persist(); tab = 'estoque'; render();
+      toast(`${r.np} produto${r.np === 1 ? '' : 's'} no estoque, ${r.ligs} ligaç${r.ligs === 1 ? 'ão' : 'ões'} com serviços.${r.faltou.length ? ` Não achei: ${r.faltou.slice(0, 3).join(', ')}.` : ''}`);
+    }, 'Importar estoque');
+  $('#mBody').onclick = e => { if (e.target.id === 'cpCmd') copiar(comandoEstoque()); };
+}
+
 /* ---------- início ---------- */
 if (!loadLocal() || (!S.servicos.length && !S.config.setupFeito)) modo = 'boasvindas';
 render();
+if (/importar=/.test(location.hash)) importarDoLink();
+addEventListener('hashchange', () => { if (/importar=/.test(location.hash)) importarDoLink(); });
 if (S.config.linkPlanilha) importarSite(true);
 }
 </script>
