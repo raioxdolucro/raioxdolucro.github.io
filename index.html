@@ -146,7 +146,11 @@ label input,label select,label textarea,.svpick input,.svpick select{display:blo
 </nav>
 
 <style>
-.week{display:grid;grid-template-columns:44px repeat(7,minmax(0,1fr)) 44px;gap:6px;align-items:center;margin-bottom:16px}
+.week{display:grid;grid-template-columns:36px minmax(0,1fr) 36px;gap:6px;align-items:center;margin-bottom:16px}
+.strip{display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;position:relative;padding:2px 0}
+.strip::-webkit-scrollbar{display:none}
+.strip .day{flex:0 0 calc((100% - 36px) / 7);scroll-snap-align:start}
+.day .mes{color:#ffb0c6;font-weight:700;text-transform:uppercase;font-size:11px}
 .day{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 2px;text-align:center;min-height:62px;font-size:12px;color:var(--mute)}
 .day b{display:block;font:600 19px Sora,sans-serif;color:var(--ink)}
 .day i{display:block;height:6px;width:6px;border-radius:50%;margin:3px auto 0;background:transparent}
@@ -411,15 +415,19 @@ function render(){
     if (b.dataset.id === 'estoque' && nb) { const d = document.createElement('span'); d.className = 'dot'; d.textContent = nb; b.appendChild(d); }
   }
   const demo = S.demo ? `<div class="banner"><span>Você está vendo <b>dados de exemplo</b>. Quando quiser, configure com os seus serviços e produtos.</span><button class="btn sm" data-act="zerar">Configurar o meu</button></div>` : '';
+  const st0 = $('#strip'), sl0 = st0 ? st0.scrollLeft : null;
   $('#view').innerHTML = demo + VIEWS[tab]();
+  const st = $('#strip'), bsel = st && st.querySelector('[aria-pressed=true]');
+  if (bsel) { const vis = sl0 != null && bsel.offsetLeft >= sl0 && bsel.offsetLeft + bsel.offsetWidth <= sl0 + st.clientWidth; st.scrollLeft = vis ? sl0 : bsel.offsetLeft - st.clientWidth / 2 + bsel.offsetWidth / 2; }
 }
 
 const VIEWS = {
 atendimentos(){
-  const sel = parseYmd(dia), seg = new Date(sel); seg.setDate(sel.getDate() - ((sel.getDay() + 6) % 7));
-  const semana = Array.from({length:7}, (_, i) => { const d = new Date(seg); d.setDate(seg.getDate() + i); return ymd(d); });
+  const ini0 = addDays(dia < hoje() ? dia : hoje(), -45), fim0 = addDays(dia > hoje() ? dia : hoje(), 90);
+  const semana = []; for (let d = ini0; d <= fim0; d = addDays(d, 1)) semana.push(d);
+  const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
   const ativos = S.atendimentos.filter(a => a.status !== 'cancelado');
-  const strip = semana.map(s => { const d = parseYmd(s); return `<button class="day${ativos.some(a => a.data === s) ? ' has' : ''}" data-act="dia" data-id="${s}" aria-pressed="${s === dia}">${DIAS[d.getDay()]}<b>${d.getDate()}</b><i></i></button>`; }).join('');
+  const strip = semana.map(s => { const d = parseYmd(s); return `<button class="day${ativos.some(a => a.data === s) ? ' has' : ''}" data-act="dia" data-id="${s}" aria-pressed="${s === dia}">${d.getDate() === 1 || s === ini0 ? `<span class="mes">${MESES[d.getMonth()]}</span>` : DIAS[d.getDay()]}<b>${d.getDate()}</b><i></i></button>`; }).join('');
   const lista = S.atendimentos.filter(a => a.data === dia).sort((a, b) => toMin(a.hora) - toMin(b.hora));
   const valid = lista.filter(a => a.status !== 'cancelado');
   const cards = lista.map(a => {
@@ -437,7 +445,7 @@ atendimentos(){
       ${semServ}${a.obs ? `<div class="mute" style="margin-bottom:8px">Obs.: ${esc(a.obs)}</div>` : ''}
       <div class="acts">${acts}</div></div></article>`;
   }).join('');
-  return `<div class="week"><button class="icon" data-act="semana" data-id="-7" aria-label="Semana anterior">‹</button>${strip}<button class="icon" data-act="semana" data-id="7" aria-label="Próxima semana">›</button></div>
+  return `<div class="week"><button class="icon" data-act="semana" data-id="-1" aria-label="Dia anterior">‹</button><div class="strip" id="strip">${strip}</div><button class="icon" data-act="semana" data-id="1" aria-label="Próximo dia">›</button></div>
   <div class="row sp dayhead"><h2>${dia === hoje() ? 'Hoje, ' : ''}${esc(fmtData(dia))}</h2>${dia !== hoje() ? `<button class="btn2 sm" data-act="dia" data-id="${hoje()}">Ir para hoje</button>` : ''}</div>
   <div class="totals"><div><span>Atendimentos</span><b>${valid.length}</b></div><div><span>Valor do dia</span><b>${brl(sum(valid, 'valor'))}</b></div><div><span>Sobra do dia</span><b>${brl(sum(valid, sobraAt))}</b></div></div>
   ${cards || `<div class="empty card">Nenhum atendimento neste dia.${S.config.linkPlanilha ? '' : '<br><span style="font-size:14px">Ligue o site de agendamento em Ajustes para os horários aparecerem aqui sozinhos.</span>'}</div>`}
