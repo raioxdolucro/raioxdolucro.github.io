@@ -24,6 +24,10 @@ button{cursor:pointer}
 .scroll,pre{overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .prevlucro{margin-bottom:14px;padding:14px 16px}.prevlucro summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;font-weight:600;list-style:none}.prevlucro summary::-webkit-details-marker{display:none}.prevlucro summary span::after{content:' ▾';color:var(--mute)}.prevlucro summary b{font:700 22px Sora,sans-serif}
+#lock{position:fixed;inset:0;z-index:999;background:#0d0911;display:grid;place-items:center;padding:20px}
+.lockbox{max-width:380px;width:100%;text-align:center}.lockbox h2{font:800 28px Sora,sans-serif;background:linear-gradient(135deg,#ff4f8b,#ffa45c);-webkit-background-clip:text;background-clip:text;color:transparent;margin:8px 0}
+.lockbox p{color:#b5a2b8;margin:0 0 16px}.lk{font-size:40px}.lockbox input{width:100%;min-height:52px;border-radius:14px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);color:#f7eef6;font:600 18px Inter,sans-serif;text-align:center;letter-spacing:.08em;margin-bottom:12px}
+.lerr{color:#ff7a8a!important;margin-top:12px!important}
 </style>
 <style>
 /* ===== visual futurista ===== */
@@ -533,6 +537,7 @@ servicos(){
       <b>${brl(s.preco)}</b><button class="x" data-act="editServ" data-id="${esc(s.id)}" aria-label="Editar">✎</button><button class="x" data-act="apagarServ" data-id="${esc(s.id)}" aria-label="Apagar">✕</button></div>`;
   }).join('');
   return `<div class="row sp"><h2 style="font-size:26px">Serviços e preços</h2><button class="btn" data-act="novoServ">+ Serviço</button></div>
+  <button class="btn2" data-act="trazerServ" style="width:100%;justify-content:center;margin:0 0 12px">Trazer os serviços do meu site</button>
   <p class="mute sub">O gasto de material de cada serviço sai sozinho dos produtos do Estoque (lá você diz quanto cada produto rende). Use o mesmo nome do serviço que aparece no seu site.</p>
   <input class="busca" data-filtro="1" placeholder="Procurar serviço. Ex.: fox" autocomplete="off" style="width:100%;font-size:16px;padding:11px 14px;border-radius:14px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--ink);min-height:48px;margin:0 0 12px">
 <div class="card list">${rows || '<div class="empty">Cadastre seu primeiro serviço.</div>'}</div>`;
@@ -832,6 +837,7 @@ const ACTIONS = {
   },
   novoProd(){ formProduto(); },
   importarEstoque(){ formImportarEstoque(); },
+  trazerServ(){ formTrazerServicos(); },
   editProd(id){ formProduto(prodById(id)); },
   apagarProd(id){ closeModal(); const p = prodById(id); confirmar('Apagar produto?', `${p.nome} sai do estoque e dos serviços que usam ele.`, () => { S.servicos = S.servicos.map(s => ({...s, materiais:(s.materiais || []).filter(m => m.produtoId !== id)})); removeItem('produtos', id); }, 'Apagar'); },
   comprar(id){ formCompra(id); },
@@ -1276,12 +1282,66 @@ function formImportarEstoque(){
   $('#mBody').onclick = e => { if (e.target.id === 'cpCmd') copiar(comandoEstoque()); };
 }
 
+/* ---------- código de acesso (primeira vez no aparelho) ---------- */
+const CODIGO_HASH = 0x39cc791d;
+const fnv = t => { let h = 0x811c9dc5; for (const c of new TextEncoder().encode(t)) { h ^= c; h = Math.imul(h, 0x01000193) >>> 0; } return h; };
+const liberado = () => { try { return localStorage.getItem('rxAcesso') === '1'; } catch(e) { return false; } };
+function liberar(){ try { localStorage.setItem('rxAcesso', '1'); } catch(e) {} }
+function telaCodigo(depois){
+  const d = document.createElement('div'); d.id = 'lock';
+  d.innerHTML = `<div class="lockbox"><div class="lk">🔒</div><h2>Raio-X do Lucro</h2><p>Digite o código de acesso que está na sua área de membros. Ele só é pedido na primeira vez neste celular.</p>
+    <form id="lockF"><input id="lockC" autocomplete="off" autocapitalize="characters" placeholder="Código de acesso" aria-label="Código de acesso"><button class="btn" style="width:100%;justify-content:center">Entrar</button></form><p class="lerr" id="lockE" hidden>Código não confere. Confira na área de membros e tente de novo.</p></div>`;
+  document.body.appendChild(d);
+  d.querySelector('#lockF').onsubmit = e => { e.preventDefault();
+    if (fnv(d.querySelector('#lockC').value.trim().toUpperCase().replace(/\s+/g, '')) === CODIGO_HASH) { liberar(); d.remove(); depois(); }
+    else { d.querySelector('#lockE').hidden = false; } };
+  setTimeout(() => d.querySelector('#lockC').focus(), 50);
+}
+/* ---------- trazer serviços da Ficha do Kit (texto colado) ---------- */
+function durMin(t){ t = String(t || ''); const m = t.match(/(\d+)\s*h\s*(\d{1,2})?/i); if (m) return (+m[1]) * 60 + (+(m[2] || 0)); const n = t.match(/(\d+)\s*min/i); return n ? +n[1] : 0; }
+function precoTxt(t){ const m = String(t).match(/R\$\s*([\d.]+(?:,\d{1,2})?)/i); return m ? Number(m[1].replace(/\./g, '').replace(',', '.')) : 0; }
+function servicosDoTexto(txt){
+  const out = [];
+  String(txt || '').split('\n').map(l => l.trim().replace(/^[-•*]\s*/, '')).filter(Boolean).forEach(l => {
+    const p = l.split(/\s+[–—-]\s+/); if (p.length < 3 || !/R\$/.test(l)) return;
+    const nome = p[1].trim(); let v = 0, m = 0, d = 0, dm = 0;
+    p.slice(2).forEach(x => { const par = x.match(/\(([^)]*)\)/), sem = x.replace(/\([^)]*\)/g, '');
+      if (/manuten|retoque/i.test(sem) && /R\$/.test(sem)) m = precoTxt(sem); else if (/R\$/.test(sem) && !v) v = precoTxt(sem);
+      const dd = durMin(sem); if (dd && !d && !/R\$/.test(sem)) d = dd; if (par && /manuten|retoque/i.test(par[1])) dm = durMin(par[1]); });
+    if (!nome || !v) return;
+    if (m) { out.push({nome:nome + ' (Aplicação)', preco:v, duracao:d || 60}); out.push({nome:nome + ' (Manutenção)', preco:m, duracao:dm || d || 60}); }
+    else out.push({nome, preco:v, duracao:d || 60});
+  });
+  return out;
+}
+function formTrazerServicos(){
+  openModal('Trazer os serviços do seu site', `
+    <ol style="padding-left:20px;margin:0 0 12px;line-height:1.6">
+      <li>Abra o Kit do PDF Nunca Mais, na Ficha, passo 4 (Seus serviços e preços).</li>
+      <li>Copie a lista de serviços que você escreveu lá.</li>
+      <li>Cole aqui embaixo e toque em Trazer serviços.</li></ol>
+    <label>Seus serviços<textarea name="txt" rows="7" placeholder="Cílios – Fox eyes – R$ 180 – manutenção R$ 110 – 3h (manutenção 2h) – Olhar alongado"></textarea></label>
+    <div class="preview" id="prev">Cole a lista para ver quantos serviços vão entrar.</div>`, fd => {
+      const l = servicosDoTexto(fd.txt);
+      if (!l.length) { toast('Não achei serviços. Cada linha precisa ter o nome e o preço, como no exemplo.'); return false; }
+      if (S.demo) { for (const k of COLS) S[k] = []; S.demo = false; }
+      const r = aplicarServicos({servicos:l}); persist(); tab = 'servicos'; render();
+      toast(`${r.novos} serviço${r.novos === 1 ? '' : 's'} novo${r.novos === 1 ? '' : 's'}${r.atual ? `, ${r.atual} atualizado${r.atual === 1 ? '' : 's'}` : ''}.`);
+    }, 'Trazer serviços');
+  $('#mBody').oninput = () => { const l = servicosDoTexto($('#mForm').txt.value); $('#prev').innerHTML = l.length ? `Vão entrar <b>${l.length} serviços</b>: ${esc(l.slice(0, 4).map(s => s.nome).join(', '))}${l.length > 4 ? '…' : ''}` : 'Cole a lista para ver quantos serviços vão entrar.'; };
+}
+
 /* ---------- início ---------- */
-if (!loadLocal() || (!S.servicos.length && !S.config.setupFeito)) modo = 'boasvindas';
-render();
-if (/importar=/.test(location.hash)) importarDoLink();
-addEventListener('hashchange', () => { if (/importar=/.test(location.hash)) importarDoLink(); });
-if (S.config.linkPlanilha) importarSite(true);
+const temDados = loadLocal();
+if (temDados && S.servicos.length) liberar();
+if (!temDados || (!S.servicos.length && !S.config.setupFeito)) modo = 'boasvindas';
+function iniciar(){
+  render();
+  if (/importar=/.test(location.hash)) importarDoLink();
+  addEventListener('hashchange', () => { if (/importar=/.test(location.hash)) importarDoLink(); });
+  if (S.config.linkPlanilha) importarSite(true);
+}
+if (liberado()) iniciar(); else telaCodigo(iniciar);
 }
 </script>
 </body>
