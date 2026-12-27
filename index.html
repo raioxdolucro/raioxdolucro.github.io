@@ -1220,7 +1220,7 @@ function aplicarServicos(d){
 function importarDoLink(){
   const d = lerHashImport(); history.replaceState(null, '', location.pathname + location.search);
   if (!d || !Array.isArray(d.servicos) || !d.servicos.length) { toast('Esse link não trouxe serviços.'); return; }
-  const fazer = () => { if (S.demo) { for (const k of COLS) S[k] = []; S.demo = false; } const r = aplicarServicos(d); modo = 'app'; tab = 'servicos'; persist(); render();
+  const fazer = () => { if (S.demo) { for (const k of COLS) S[k] = []; S.config = {...DEFAULT_CONFIG}; S.demo = false; } const r = aplicarServicos(d); modo = 'app'; tab = 'servicos'; persist(); render();
     toast(`${r.novos} serviço${r.novos === 1 ? '' : 's'} do site${r.atual ? `, ${r.atual} atualizado${r.atual === 1 ? '' : 's'}` : ''}. Agora monte o estoque.`); };
   if (!S.servicos.length || S.demo) { fazer(); return; }
   modo = 'app'; render();
@@ -1317,15 +1317,15 @@ function servicosDoTexto(txt){
 function formTrazerServicos(){
   openModal('Trazer os serviços do seu site', `
     <ol style="padding-left:20px;margin:0 0 12px;line-height:1.6">
-      <li>Abra o Kit do PDF Nunca Mais, na Ficha, passo 4 (Seus serviços e preços).</li>
-      <li>Copie a lista de serviços que você escreveu lá.</li>
+      <li>No Kit do PDF Nunca Mais, abra a aba <b>Publicar</b> e toque em <b>Copiar dados</b>.</li>
       <li>Cole aqui embaixo e toque em Trazer serviços.</li></ol>
-    <label>Seus serviços<textarea name="txt" rows="7" placeholder="Cílios – Fox eyes – R$ 180 – manutenção R$ 110 – 3h (manutenção 2h) – Olhar alongado"></textarea></label>
+    <label>Seus serviços<textarea name="txt" rows="7" placeholder="Cole aqui os dados copiados do Kit"></textarea></label>
     <div class="preview" id="prev">Cole a lista para ver quantos serviços vão entrar.</div>`, fd => {
       const l = servicosDoTexto(fd.txt);
       if (!l.length) { toast('Não achei serviços. Cada linha precisa ter o nome e o preço, como no exemplo.'); return false; }
-      if (S.demo) { for (const k of COLS) S[k] = []; S.demo = false; }
-      const r = aplicarServicos({servicos:l}); persist(); tab = 'servicos'; render();
+      if (S.demo) { for (const k of COLS) S[k] = []; S.config = {...DEFAULT_CONFIG}; S.demo = false; }
+      const st = String(fd.txt).match(/^\s*Studio:\s*(.+)$/mi), pr = String(fd.txt).match(/^\s*Profissional:\s*(.+)$/mi);
+      const r = aplicarServicos({servicos:l, nome: st && st[1].trim(), profissional: pr && pr[1].trim()}); persist(); tab = 'servicos'; render();
       toast(`${r.novos} serviço${r.novos === 1 ? '' : 's'} novo${r.novos === 1 ? '' : 's'}${r.atual ? `, ${r.atual} atualizado${r.atual === 1 ? '' : 's'}` : ''}.`);
     }, 'Trazer serviços');
   $('#mBody').oninput = () => { const l = servicosDoTexto($('#mForm').txt.value); $('#prev').innerHTML = l.length ? `Vão entrar <b>${l.length} serviços</b>: ${esc(l.slice(0, 4).map(s => s.nome).join(', '))}${l.length > 4 ? '…' : ''}` : 'Cole a lista para ver quantos serviços vão entrar.'; };
