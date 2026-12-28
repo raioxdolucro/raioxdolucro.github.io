@@ -999,6 +999,7 @@ function renderBoasVindas(){
   <div class="wcard"><h3>Tenha em mãos</h3><p class="tip" style="font-size:15px">Os preços dos seus serviços e quanto você pagou nos produtos que mais usa. Se não souber algo agora, pode pular: dá para arrumar depois.</p></div>
   <button class="btn" data-act="wComecar" style="width:100%;min-height:56px;font-size:18px">Começar agora</button>
   <button class="btn2" data-act="wExemplo" style="width:100%;margin-top:10px;justify-content:center">Quero ver um exemplo antes</button>
+  <button class="btn2" data-act="trazerServ" style="width:100%;margin-top:10px;justify-content:center">Fiz o site pelo PDF Nunca Mais: trazer meus serviços</button>
   <button class="btn2" data-act="restaurar" style="width:100%;margin-top:10px;justify-content:center">Já tenho uma cópia (restaurar)</button>`;
 }
 
@@ -1325,7 +1326,7 @@ function formTrazerServicos(){
       if (!l.length) { toast('Não achei serviços. Cada linha precisa ter o nome e o preço, como no exemplo.'); return false; }
       if (S.demo) { for (const k of COLS) S[k] = []; S.config = {...DEFAULT_CONFIG}; S.demo = false; }
       const st = String(fd.txt).match(/^\s*Studio:\s*(.+)$/mi), pr = String(fd.txt).match(/^\s*Profissional:\s*(.+)$/mi);
-      const r = aplicarServicos({servicos:l, nome: st && st[1].trim(), profissional: pr && pr[1].trim()}); persist(); tab = 'servicos'; render();
+      const r = aplicarServicos({servicos:l, nome: st && st[1].trim(), profissional: pr && pr[1].trim()}); modo = 'app'; persist(); tab = 'servicos'; render();
       toast(`${r.novos} serviço${r.novos === 1 ? '' : 's'} novo${r.novos === 1 ? '' : 's'}${r.atual ? `, ${r.atual} atualizado${r.atual === 1 ? '' : 's'}` : ''}.`);
     }, 'Trazer serviços');
   $('#mBody').oninput = () => { const l = servicosDoTexto($('#mForm').txt.value); $('#prev').innerHTML = l.length ? `Vão entrar <b>${l.length} serviços</b>: ${esc(l.slice(0, 4).map(s => s.nome).join(', '))}${l.length > 4 ? '…' : ''}` : 'Cole a lista para ver quantos serviços vão entrar.'; };
